@@ -5,12 +5,13 @@ const $ = (sel, root = document) => root.querySelector(sel);
 const body = document.body;
 const stage = $('#stage');
 const track = $('#track');
-const SCREENS = ['clock', 'calendar', 'tasks', 'photos', 'split'];
+const SCREENS = ['home', 'photos', 'clocks'];
+export const stacks = {}; // name -> Stack (registered by main.js)
 
 /* ================= Screens ================= */
 
 const screenWidgets = {}; // filled in by later stages: name -> () => [widget, ...]
-let current = Math.min(Math.max(settings.screen | 0, 0), SCREENS.length - 1);
+let current = Math.min(Math.max(settings.page | 0, 0), SCREENS.length - 1);
 
 const viewport = $('#viewport');
 let trackX = 0;          // where the track rests, in px (0 = first screen)
@@ -47,7 +48,7 @@ function go(index, { velocity = 0 } = {}) {
   index = Math.max(0, Math.min(SCREENS.length - 1, index));
   current = index;
   $('#dots').innerHTML = SCREENS.map((_, i) => `<i class="${i === index ? 'on' : ''}"></i>`).join('');
-  settings.screen = index;
+  settings.page = index;
   saveSettings();
   const to = -index * pageW();
   if (firstGo) { firstGo = false; setTrack(to); } else settleTrack(to, velocity);
@@ -170,6 +171,7 @@ function pokeUI() {
 
 export const hooks = { onTouch: [], onVisible: [], onVertical: null, onLongPress: null, onAction: {} };
 let gesture = null;
+let lastX = 0;
 let suppressClicksUntil = 0;
 const modal = $('#modal');
 const modalOpen = () => !modal.hidden;
@@ -201,9 +203,13 @@ function fingerVelocity(samples) {
 $('#app').addEventListener('pointerdown', (e) => {
   if (modalOpen() || !e.isPrimary) return;
   const grabbed = stopTrack(); // catching a moving page with your finger
+  const stack = stacks[e.target.closest?.('[data-stack]')?.dataset.stack];
+  const stackGrabbed = !!stack?.grab();
+  lastX = e.clientX;
   gesture = {
-    id: e.pointerId, x: e.clientX, y: e.clientY, axis: null, moved: false, long: false, grabbed,
-    base: trackX, samples: [{ t: e.timeStamp, x: e.clientX }],
+    id: e.pointerId, x: e.clientX, y: e.clientY, axis: null, moved: false, long: false, trackGrabbed: grabbed, stackGrabbed, stack,
+    base: trackX, stackBase: stack ? stack.y : 0, ysamples: [{ t: e.timeStamp, x: e.clientY }],
+    samples: [{ t: e.timeStamp, x: e.clientX }],
     timer: setTimeout(() => {
       if (gesture && !gesture.moved) {
         gesture.long = true;
@@ -224,6 +230,12 @@ $('#app').addEventListener('pointermove', (e) => {
     g.moved = true;
     clearTimeout(g.timer);
     if (g.axis === 'x') tickNeighbours();
+    else g.stack?.prepare();
+  }
+  if (g.axis === 'y' && g.stack) {
+    g.stack.drag(dy, g.stackBase);
+    g.ysamples.push({ t: e.timeStamp, x: e.clientY });
+    if (g.ysamples.length > 12) g.ysamples.shift();
   }
   if (g.axis === 'x') {
     setTrack(rubber(g.base + dx));
@@ -247,11 +259,12 @@ function endGesture(e, cancelled) {
     let target = Math.abs(v) > 450 ? current + (v < 0 ? 1 : -1) : Math.round(-trackX / W);
     target = Math.max(current - 1, Math.min(current + 1, target));
     go(target, { velocity: v });
-  } else if (g.axis === 'y' && !cancelled) {
-    const dy = e.clientY - g.y;
-    if (Math.abs(dy) > 50) hooks.onVertical?.(SCREENS[current], dy < 0 ? 1 : -1, g.x);
-  } else if (g.grabbed) {
-    settleTrack(-current * pageW()); // a tap caught the page mid-flight: let it finish
+  } else if (g.axis === 'y') {
+    g.stack?.release(cancelled ? 0 : fingerVelocity(g.ysamples));
+  } else {
+    // A tap caught a page or stack mid-flight: let it finish.
+    if (g.trackGrabbed) settleTrack(-current * pageW());
+    if (g.stackGrabbed) g.stack.go(g.stack.index);
   }
 }
 $('#app').addEventListener('pointerup', (e) => endGesture(e, false));
@@ -279,7 +292,12 @@ document.addEventListener('keydown', (e) => {
   }
   if (e.key === 'ArrowRight') go(current + 1);
   else if (e.key === 'ArrowLeft') go(current - 1);
-  else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') hooks.onVertical?.(SCREENS[current], e.key === 'ArrowUp' ? 1 : -1, innerWidth * 0.25);
+  else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+    // Arrow keys (for testing on a computer) move the stack under the pointer, else the first one.
+    const els = [...document.querySelectorAll('.screen')[current].querySelectorAll('[data-stack]')];
+    const el = els.find((n) => { const r = n.getBoundingClientRect(); return lastX >= r.left && lastX <= r.right; }) || els[0];
+    stacks[el?.dataset.stack]?.step(e.key === 'ArrowUp' ? 1 : -1);
+  }
   else if (e.key === 's') hooks.onLongPress?.();
 });
 

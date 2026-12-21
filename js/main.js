@@ -1,6 +1,6 @@
 import { settings, saveSettings, data, saveEvents, saveTasks, uid } from './store.js';
 import {
-  start, screenWidgets, hooks, toast, $, modal, tickVisible, secondHooks, minuteHooks,
+  start, screenWidgets, stacks, hooks, toast, $, modal, tickVisible, secondHooks, minuteHooks,
   state as coreState, wantWakeLock, releaseWakeLock, lockStatus,
 } from './core.js';
 import { STYLES, FONTS, use12h } from './clocks.js';
@@ -9,11 +9,13 @@ import {
   loadPhotoIds, listThumbs, addPhoto, deletePhoto, clearPhotos, shrinkImage, photoState,
 } from './db.js';
 import {
-  ClockWidget, MonthWidget, AgendaWidget, TasksWidget, Slideshow, createWidget, SPLIT_TYPES, esc,
+  ClockWidget, MonthWidget, TasksWidget, Slideshow, DateWidget, UpcomingWidget, WeatherWidget, StocksWidget, esc,
 } from './widgets.js';
+import { Stack } from './stack.js';
+import { weather, onWeather, refreshWeather, searchCities } from './weather.js';
 import { sheetIn, sheetOut, publishCssSpring } from './motion.js';
 import { sunTimes } from './sun.js';
-import { icon, tile, group, row, segmented, picker, swatches, slider, navBar } from './ui.js';
+import { icon, tile, group, row, toggle, segmented, picker, swatches, slider, navBar } from './ui.js';
 
 const root = document.documentElement;
 
@@ -35,59 +37,54 @@ export function applyTheme() {
   root.style.setProperty('--brightness-dim', String(1 - settings.brightness / 100));
 }
 
-/* ================= Widgets on each screen ================= */
+/* ================= Pages and Smart Stacks ================= */
+// Page 1: two stacks side by side. Page 2: photos. Page 3: full-screen clocks (also a stack).
+
+const stackLeft = new Stack($('#stack-left'), 'left', [
+  { id: 'analog', label: 'Analog clock', make: (el) => new ClockWidget(el, 'analog') },
+  { id: 'date', label: 'Date', make: (el) => new DateWidget(el) },
+  { id: 'stocks', label: 'Stocks', make: (el) => new StocksWidget(el) },
+  { id: 'analog2', label: 'Analog clock 2', make: (el) => new ClockWidget(el, 'analog2') },
+]);
+const stackRight = new Stack($('#stack-right'), 'right', [
+  { id: 'tasks', label: 'Tasks', make: (el) => new TasksWidget(el) },
+  { id: 'month', label: 'Calendar', make: (el) => new MonthWidget(el, { selectable: true, pick: false }) },
+  { id: 'weather', label: 'Weather', make: (el) => new WeatherWidget(el) },
+  { id: 'upcoming', label: 'Upcoming events', make: (el) => new UpcomingWidget(el) },
+]);
+function clockItems() {
+  const items = [
+    { id: 'bubble', label: 'Bubble clock', make: (el) => new ClockWidget(el, 'bubble') },
+    { id: 'standard', label: 'Standard clock', make: (el) => new ClockWidget(el, 'standard') },
+  ];
+  if (settings.moreClocks) for (const [id, label] of STYLES) items.push({ id, label, make: (el) => new ClockWidget(el, id) });
+  return items;
+}
+const stackClocks = new Stack($('#stack-clocks'), 'clocks', clockItems());
+Object.assign(stacks, { left: stackLeft, right: stackRight, clocks: stackClocks });
 
 const W = {
-  clock: new ClockWidget($('#w-clock')),
-  month: new MonthWidget($('#w-month'), { selectable: true }),
-  agenda: new AgendaWidget($('#w-agenda'), { editable: true }),
-  tasks: new TasksWidget($('#w-tasks')),
+  get tasks() { return stackRight.item('tasks'); },
+  get month() { return stackRight.item('month'); },
   photos: new Slideshow($('#w-photos')),
-  left: null,
-  right: null,
 };
-export function mountSplit() {
-  W.left = createWidget($('#w-left'), settings.splitLeft);
-  W.right = createWidget($('#w-right'), settings.splitRight);
-}
-mountSplit();
 
-screenWidgets.clock = () => [W.clock];
-screenWidgets.calendar = () => [W.month, W.agenda];
-screenWidgets.tasks = () => [W.tasks];
+screenWidgets.home = () => [stackLeft.cur(), stackRight.cur()];
 screenWidgets.photos = () => [W.photos];
-screenWidgets.split = () => [W.left, W.right];
+screenWidgets.clocks = () => [stackClocks.cur()];
 
 export function refreshAll() {
-  Object.values(W).forEach((w) => w?.refresh?.());
+  [stackLeft, stackRight, stackClocks].forEach((st) => st.refresh());
+  W.photos.refresh();
 }
 
-/* ================= Swipe up/down = next style ================= */
-
-function cycle(list, value, dir) {
-  const i = list.indexOf(value);
-  return list[(i + dir + list.length) % list.length];
-}
-
-hooks.onVertical = (screen, dir, x) => {
-  if (screen === 'clock') {
-    settings.clockStyle = cycle(STYLES.map((s) => s[0]), settings.clockStyle, dir);
-    saveSettings();
-    W.clock.refresh(true);
-    if (W.left instanceof ClockWidget) W.left.refresh(true);
-    if (W.right instanceof ClockWidget) W.right.refresh(true);
-    toast(STYLES.find((s) => s[0] === settings.clockStyle)[1], 1200);
-  } else if (screen === 'split') {
-    const box = $('#w-right').getBoundingClientRect();
-    const side = x >= box.left - 10 ? 'Right' : 'Left';
-    const key = 'split' + side;
-    settings[key] = cycle(SPLIT_TYPES.map((t) => t[0]), settings[key], dir);
-    saveSettings();
-    W[side.toLowerCase()] = createWidget($('#w-' + side.toLowerCase()), settings[key]);
-    W[side.toLowerCase()].tick(new Date(), true);
-    toast(SPLIT_TYPES.find((t) => t[0] === settings[key])[1], 1200);
-  }
-};
+// Weather: fetch when stale, and redraw the cards that show it when it arrives.
+onWeather(() => {
+  stackRight.item('weather')?.refresh();
+  stackClocks.refresh();
+});
+minuteHooks.push(() => refreshWeather());
+hooks.onVisible.push(() => refreshWeather());
 
 /* ================= Sheets ================= */
 
@@ -127,24 +124,13 @@ modal.addEventListener('pointerdown', (e) => { if (e.target === modal) closeModa
 /* ================= Calendar: pick a day, add/edit events, import ================= */
 
 let pickTimer;
-hooks.onAction['pick-day'] = (el) => {
-  const ds = el.dataset.date;
-  const today = dateStr(new Date());
-  W.month.selected = ds === today ? null : ds;
-  W.agenda.day = W.month.selected;
-  W.month.refresh();
-  W.agenda.refresh();
-  holdMonthView();
-};
 
-// Browsing to another month or day returns to today after 30 s with no further taps.
+// Browsing to another month returns to this month after 30 s with no further taps.
 function holdMonthView() {
   clearTimeout(pickTimer);
   pickTimer = setTimeout(() => {
-    W.month.selected = W.agenda.day = null;
     W.month.offset = 0;
     W.month.refresh();
-    W.agenda.refresh();
   }, 30000);
 }
 for (const [act, dir] of [['month-prev', -1], ['month-next', 1]]) {
@@ -159,7 +145,7 @@ const hm = (d) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
 
 function eventForm(ev) {
   const now = new Date();
-  let date = W.agenda.day || dateStr(now);
+  let date = dateStr(now);
   let startT = `${pad((now.getHours() + 1) % 24)}:00`;
   let endT = `${pad((now.getHours() + 2) % 24)}:00`;
   let allDay = false;
@@ -318,7 +304,7 @@ hooks.onAction['toggle-task'] = (el) => {
   t.done = !t.done;
   t.doneAt = t.done ? Date.now() : null;
   saveTasks();
-  for (const w of [W.tasks, W.left, W.right]) if (w instanceof TasksWidget) w.motion = { flip: true, pop: t.id };
+  if (W.tasks) W.tasks.motion = { flip: true, pop: t.id };
   refreshAll();
 };
 hooks.onAction['delete-task'] = (el) => {
@@ -451,7 +437,7 @@ function settingsHTML() {
     <div class="groups">
       ${group('Appearance', [
         row({ tile: tile('sparkle', '#ff9f0a'), label: 'Accent', control: swatches('accentColor', SWATCHES, s.accentColor) }),
-        row({ tile: tile('clock', '#636366'), label: 'Clock style', control: picker('clockStyle', styles, s.clockStyle) }),
+        row({ tile: tile('clock', '#636366'), label: 'More clock styles', control: toggle('moreClocks', s.moreClocks) }),
         row({ tile: tile('list', '#8e8e93'), label: 'Font', control: picker('font', fonts, s.font) }),
         row({ tile: tile('timer', '#ff9f0a'), label: 'Time format', control: picker('hourMode', [['auto', 'Automatic'], ['12', '12-hour'], ['24', '24-hour']], s.hourMode) }),
         row({ tile: tile('sunrise', '#ff9f0a'), label: 'Solar clock', control: picker('solarMode', [['fixed', '6 AM – 6 PM'], ['location', 'My location']], s.solarMode) }),
@@ -472,10 +458,12 @@ function settingsHTML() {
         photoState.ids.length ? row({ label: 'Remove All Photos', cls: 'destructive tap', act: 'clear-photos' }) : '',
         '<div class="thumbs" id="thumbs"></div>',
       ].join(''))}
-      ${group('Split view', [
-        row({ tile: tile('split', '#64d2ff'), label: 'Left', control: picker('splitLeft', SPLIT_TYPES, s.splitLeft) }),
-        row({ tile: tile('split', '#64d2ff'), label: 'Right', control: picker('splitRight', SPLIT_TYPES, s.splitRight) }),
-      ].join(''), 'You can also swipe up or down on either half.')}
+      ${group('Weather', row({ tile: tile('sun', '#0a84ff'), label: 'City', control: esc(s.city ? s.city.name : 'Choose…') + icon('chevron-right', 'sm'), cls: 'tap', act: 'pick-city' }),
+        'Temperatures are in °F, from Open-Meteo (no account or key). Only the city you pick is sent.')}
+      ${group('Stocks', row({ tile: tile('list', '#30d158'), label: 'Tickers', control: `<input type="text" data-key="tickers" value="${esc(s.tickers)}" placeholder="AAPL, MSFT" autocapitalize="characters" autocomplete="off" spellcheck="false">` }),
+        'Up to 8 symbols. Prices need a secure server connection that isn’t set up yet, so none are shown.')}
+      ${group('Connections', row({ tile: tile('link', '#5e5ce6'), label: 'Connections', control: icon('chevron-right', 'sm'), cls: 'tap', act: 'open-connections' }),
+        'Turn each source on or off and see what can really connect.')}
       ${group('Calendar', [
         row({ tile: tile('plus', '#ff453a'), label: 'Add Event', cls: 'tap', act: 'add-event' }),
         row({ tile: tile('import', '#ff453a'), label: 'Import .ics File', cls: 'tap', act: 'import-ics' }),
@@ -551,6 +539,13 @@ function requestLocation() {
 }
 
 function setSetting(key, raw) {
+  if (key.startsWith('conn.')) {
+    settings.conn = { ...settings.conn, [key.slice(5)]: !!raw };
+    saveSettings();
+    refreshAll();
+    if (key === 'conn.weather' && raw) refreshWeather(true);
+    return;
+  }
   settings[key] = ['sleepMinutes', 'brightness', 'photoInterval'].includes(key) ? Number(raw) : raw;
   saveSettings();
   switch (key) {
@@ -558,7 +553,8 @@ function setSetting(key, raw) {
     case 'nightStart': case 'nightEnd': applyNight(); updateStatus(); break;
     case 'brightness': applyTheme(); $('#brOut').textContent = `${settings.brightness}%`; break;
     case 'clockStyle': refreshAll(); break;
-    case 'splitLeft': case 'splitRight': mountSplit(); break;
+    case 'moreClocks': stackClocks.setItems(clockItems()); break;
+    case 'tickers': stackLeft.item('stocks')?.refresh(); break;
     case 'clockColor': case 'accentColor': case 'font': applyTheme(); break;
     case 'hourMode': refreshAll(); break;
     case 'nightMode': applyNight(); updateStatus(); break;
@@ -581,12 +577,12 @@ modal.addEventListener('click', (e) => {
 });
 modal.addEventListener('input', (e) => {
   const key = e.target.dataset?.key;
-  if (!key || !$('#settingsSheet')) return;
+  if (!key || !$('#settingsSheet, #connSheet')) return;
   if (e.target.type === 'range') {
     const t = e.target;
     t.style.setProperty('--pct', ((t.value - t.min) / (t.max - t.min)) * 100 + '%');
   }
-  setSetting(key, e.target.value);
+  setSetting(key, e.target.type === 'checkbox' ? e.target.checked : e.target.value);
   if (e.target.type === 'color') e.target.closest('.swatches').querySelectorAll('button').forEach((x) => x.classList.remove('on'));
 });
 
@@ -640,10 +636,79 @@ hooks.onAction['clear-photos'] = async () => {
   renderThumbs();
 };
 
+/* ================= City picker and Connections ================= */
+
+hooks.onAction['open-settings'] = () => openSettings();
+
+let cityResults = [];
+hooks.onAction['pick-city'] = () => {
+  openModal(`<div class="sheet" id="citySheet" role="dialog" aria-label="City">
+    ${navBar('City', '<button type="button" class="btn plain" data-act="open-settings">Back</button>', '<button type="button" class="btn plain bold" data-act="close">Done</button>')}
+    <div class="groups">
+      ${group('', row({ cls: 'block', label: '<input type="search" id="cityQ" placeholder="Search for a city" autocomplete="off" autocapitalize="words" spellcheck="false">' }), 'Type at least 2 letters. The search text is sent to Open-Meteo’s free city lookup.')}
+      <div id="cityResults"></div>
+    </div></div>`);
+  setTimeout(() => $('#cityQ')?.focus(), 450);
+};
+let citySeq = 0;
+let cityTimer;
+modal.addEventListener('input', (e) => {
+  if (e.target.id !== 'cityQ') return;
+  clearTimeout(cityTimer);
+  const q = e.target.value.trim();
+  const box = $('#cityResults');
+  if (q.length < 2) { box.innerHTML = ''; return; }
+  cityTimer = setTimeout(async () => {
+    const mine = ++citySeq;
+    try {
+      const res = await searchCities(q);
+      if (mine !== citySeq || !$('#cityResults')) return;
+      cityResults = res;
+      $('#cityResults').innerHTML = res.length
+        ? group('Results', res.map((c, i) => row({ label: esc(c.name), control: esc([c.admin, c.country].filter(Boolean).join(', ')), cls: 'tap', act: 'choose-city', data: `data-i="${i}"` })).join(''))
+        : '<p class="gf" style="padding:0 16px">No matching city.</p>';
+    } catch {
+      if (mine === citySeq && $('#cityResults')) $('#cityResults').innerHTML = '<p class="gf" style="padding:0 16px">Couldn’t search. Check your connection.</p>';
+    }
+  }, 350);
+});
+hooks.onAction['choose-city'] = (el) => {
+  const c = cityResults[Number(el.dataset.i)];
+  if (!c) return;
+  settings.city = { name: c.name, admin: c.admin, lat: +c.lat.toFixed(2), lon: +c.lon.toFixed(2) };
+  saveSettings();
+  refreshWeather(true);
+  stackRight.item('weather')?.refresh();
+  toast(`Weather: ${c.name}`, 1800);
+  openSettings();
+};
+
+function connectionsHTML() {
+  const c = settings.conn || {};
+  const status = (t) => `<span>${t}</span>`;
+  return `<div class="sheet" id="connSheet" role="dialog" aria-label="Connections">
+    ${navBar('Connections', '<button type="button" class="btn plain" data-act="open-settings">Back</button>', '<button type="button" class="btn plain bold" data-act="close">Done</button>')}
+    <div class="groups">
+      ${group('Working now', [
+        row({ tile: tile('sun', '#0a84ff'), label: 'Weather', control: toggle('conn.weather', c.weather !== false) }),
+        row({ tile: tile('calendar', '#ff453a'), label: 'Calendar file (.ics)', control: status('Manual import') }),
+      ].join(''), 'Weather comes from Open-Meteo and needs no account or key. Calendars are copied in by importing a file; they don’t update by themselves.')}
+      ${group('Needs a server (not set up yet)', [
+        row({ tile: tile('list', '#30d158'), label: 'Stocks', control: toggle('conn.stocks', c.stocks !== false) }),
+        row({ tile: tile('check-circle', '#5e5ce6'), label: 'Deadline Flow', control: status('Not connected') }),
+        row({ tile: tile('link', '#ff9f0a'), label: 'Apple Calendar link', control: status('Not connected') }),
+      ].join(''), 'These can’t be done from a web page alone, because every one needs a secret key or a sign-in that must never sit in this app’s code. They need a small server function (planned on Base44) and your sign-in. Until then they show no data.')}
+      ${group('Can’t connect', row({ tile: tile('bell', '#8e8e93'), label: 'Apple Reminders', control: status('Not possible') }),
+        'Web apps can’t read Reminders. An iPhone Shortcut can read them, but it would have to pass them to this app through a server or a file, which isn’t built.')}
+    </div></div>`;
+}
+hooks.onAction['open-connections'] = () => openModal(connectionsHTML());
+
 /* ================= Start ================= */
 
 publishCssSpring();
 applyTheme();
+refreshWeather();
 applyNight();
 restartSleep();
 placeStage();

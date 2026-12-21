@@ -2,7 +2,12 @@
 const KEYS = { settings: 'nightstand.settings.v1', events: 'nightstand.events.v1', tasks: 'nightstand.tasks.v1' };
 
 export const DEFAULTS = {
-  screen: 0,
+  page: 0,                   // 0 home (two stacks) | 1 photos | 2 clocks
+  stacks: { left: 0, right: 0, clocks: 0 }, // which widget each stack was left on
+  city: null,                // { name, admin, lat, lon } for weather
+  tickers: '',               // stocks, e.g. "AAPL, MSFT"
+  moreClocks: false,         // add the older clock styles to the clock page
+  conn: { weather: true, stocks: true }, // Connections: which sources are switched on
   sleepMinutes: 30,          // 15 | 30 | 45 | 60 | 0 (off)
   nightStart: '22:00',
   nightEnd: '07:00',

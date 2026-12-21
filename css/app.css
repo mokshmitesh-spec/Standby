@@ -402,3 +402,87 @@ body.night #nightTint { display: block; }
 .month .mh h2 { margin: 0; }
 .mnav { display: flex; gap: 6px; }
 .mnav .btn { min-height: 34px; padding: 0 12px; }
+
+/* =====================================================================
+   Layout v2: Smart Stacks (page 1), photos (page 2), full-screen clocks (page 3)
+   ===================================================================== */
+.stack { position: relative; height: 100%; overflow: hidden; }
+.stack-track { height: 100%; will-change: transform; }
+.stack-item { height: 100%; }
+.stack-dots { position: absolute; right: 0; top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; gap: 6px; padding: 8px 5px; border-radius: 999px; background: rgba(120, 120, 128, .16); z-index: 2; }
+.stack-dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--label4); }
+.stack-dots i.on { background: rgba(255, 255, 255, .85); }
+#stack-clocks { height: 100%; }
+.stack ul { overflow: hidden; touch-action: none; }
+.stack .agenda ul, .stack .tasks ul { padding-bottom: 0; }
+
+/* Date card */
+.datecard { height: 100%; display: flex; flex-direction: column; justify-content: center; padding-left: 5cqw; }
+.datecard .top { font-size: min(12cqh, 10cqw); font-weight: 600; letter-spacing: -.01em; }
+.datecard .wd { color: var(--red); }
+.datecard .mo { color: #0a84ff; }
+.datecard .n { font-size: min(64cqh, 46cqw); font-weight: 500; line-height: .95; letter-spacing: -.04em; margin-top: .02em; }
+
+/* Weather */
+.wx { height: 100%; display: flex; flex-direction: column; justify-content: center; padding-left: 5cqw; }
+.wx .city { display: flex; align-items: center; gap: .4em; font-size: min(8.5cqh, 7cqw); font-weight: 600; }
+.wx .temp { font-size: min(38cqh, 30cqw); font-weight: 200; line-height: 1.02; letter-spacing: -.04em; }
+.wx .cond { display: flex; align-items: center; gap: .45em; font-size: min(7.5cqh, 6cqw); font-weight: 600; margin-top: .2em; }
+.wx .hl { font-size: min(7.5cqh, 6cqw); font-weight: 600; color: var(--label2); margin-top: .1em; }
+.wx .upd { font-size: min(5cqh, 4cqw); color: var(--label3); margin-top: .8em; }
+.wx .empty-msg { margin-top: .6em; }
+.stack .empty-msg { padding: 0 5cqw; height: 100%; display: flex; flex-direction: column; justify-content: center; }
+
+/* Stocks */
+.stk { display: flex; flex-direction: column; height: 100%; padding-left: 5cqw; }
+.stk .hd { margin-bottom: 1.2cqh; }
+.stk .hd .w { font-size: min(5.6cqh, 3.8cqw); font-weight: 600; color: var(--accent); text-transform: uppercase; letter-spacing: .02em; }
+.stk ul { list-style: none; flex: 1; }
+.stk li { display: flex; align-items: baseline; gap: 4cqw; padding: 1.8cqh 0; border-bottom: .5px solid var(--sep); font-size: min(7.4cqh, 5.4cqw); }
+.stk li:last-child { border-bottom: 0; }
+.stk li b { font-weight: 700; flex: 1; }
+.stk li span { color: var(--label2); font-weight: 500; }
+.stk .chg.up { color: var(--green); }
+.stk .chg.down { color: var(--red); }
+.stk .note { font-size: min(4.8cqh, 3.5cqw); color: var(--label3); line-height: 1.3; padding-bottom: 1cqh; }
+
+/* Upcoming events */
+.upc ul { list-style: none; }
+.upc li.dh { font-size: min(5.4cqh, 3.8cqw); font-weight: 600; color: var(--label2); text-transform: uppercase; letter-spacing: .03em; padding: 1.6cqh 0 .2cqh; }
+.upc li.dh:first-child { padding-top: 0; }
+.upc li:not(.dh) { padding: .9cqh 0; }
+.upc li .t { font-size: min(6cqh, 4.3cqw); }
+.upc li .tm { font-size: min(4.8cqh, 3.5cqw); }
+
+/* Analog face v2 */
+.c-analog.v2 .tick.major { stroke: var(--clock-color); stroke-width: 4.2; }
+.c-analog.v2 .dot { fill: rgba(255, 255, 255, .4); }
+.c-analog.v2 .hand.h, .c-analog.v2 .hand.m { stroke: var(--clock-color); }
+.c-analog.v2 .hub2 { fill: #000; }
+
+/* Bubble clock: huge rounded numerals, two blues that overlap, white colon dots */
+.c-bubble { display: flex; align-items: center; justify-content: center; font-family: ui-rounded, "SF Pro Rounded", "Arial Rounded MT Bold", system-ui, sans-serif; font-size: min(86cqh, 36cqw); font-weight: 800; line-height: .82; letter-spacing: -.04em; }
+.c-bubble .bd { display: inline-block; margin-left: -.16em; will-change: transform; }
+.c-bubble .bd:first-child { margin-left: 0; }
+.c-bubble .c0 { color: rgba(10, 96, 255, .88); }
+.c-bubble .c1 { color: rgba(92, 205, 255, .84); position: relative; z-index: 1; }
+.c-bubble .bcolon { position: relative; z-index: 3; display: flex; flex-direction: column; justify-content: center; gap: .17em; width: .26em; margin: 0 -.02em; align-items: center; }
+.c-bubble .bcolon i { width: .14em; height: .14em; border-radius: 50%; background: #fff; }
+
+/* Standard clock: time, short date, temperature */
+.c-std { text-align: center; font-family: var(--clock-font); color: var(--clock-color); }
+.c-std .tw { display: flex; align-items: baseline; justify-content: center; font-size: min(46cqh, 24cqw); line-height: 1; }
+.c-std .t { font-weight: 300; letter-spacing: -.03em; }
+.c-std .d { font-size: min(8cqh, 5cqw); font-weight: 600; margin-top: .7em; color: var(--accent); }
+.c-std .tmp { font-size: min(9cqh, 5.6cqw); font-weight: 300; margin-top: .25em; color: var(--label2); }
+
+/* Text field rows in Settings */
+.rc input[type="text"], .rc input[type="search"], .row input[type="search"] { background: none; border: 0; color: var(--label); font: inherit; text-align: right; outline: none; width: 100%; min-width: 0; }
+.row input[type="search"] { text-align: left; padding: 6px 0; }
+.rc input::placeholder, .row input::placeholder { color: var(--label3); }
+.rl.wide { flex: none; }
+.row.tap .rc { color: var(--label2); }
+
+/* Narrow single-column sheets */
+#connSheet .groups, #citySheet .groups { display: block; column-count: 1; }
+#connSheet .rc, #citySheet .rc { flex: none; max-width: 55%; text-align: right; }

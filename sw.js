@@ -1,10 +1,10 @@
 // Offline support: every app file is cached on install and served from the cache.
 // When you change any file, bump VERSION so phones pick up the new copy.
-const VERSION = 'v4';
+const VERSION = 'v5';
 const CACHE = 'nightstand-' + VERSION;
 const ASSETS = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
-  'js/main.js', 'js/core.js', 'js/store.js', 'js/db.js', 'js/ics.js', 'js/clocks.js', 'js/widgets.js', 'js/ui.js', 'js/motion.js', 'js/sun.js',
+  'js/main.js', 'js/core.js', 'js/store.js', 'js/db.js', 'js/ics.js', 'js/clocks.js', 'js/widgets.js', 'js/ui.js', 'js/motion.js', 'js/sun.js', 'js/stack.js', 'js/weather.js', 'js/stocks.js',
   'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png',
 ];
 

@@ -1,6 +1,7 @@
 import { run, SPRING, reduced } from './motion.js';
 import { settings } from './store.js';
 import { sunTimes } from './sun.js';
+import { tempText } from './weather.js';
 
 // Six clock faces. Each one builds its DOM once and then only updates text/transforms.
 
@@ -60,6 +61,24 @@ const TEMPLATES = {
       <line class="hand s" x1="0" y1="16" x2="0" y2="-84" stroke-width="1.6"/>
       <circle class="hub" r="3.6"/></svg></div>`;
   },
+  // A second analog face: no numerals, bold hour bars, thick rounded hands, a thin accent second hand.
+  analog2: () => {
+    let marks = '';
+    for (let i = 0; i < 60; i++) {
+      marks += i % 5 === 0
+        ? `<line class="tick major" x1="0" y1="-80" x2="0" y2="-95" transform="rotate(${i * 6})"/>`
+        : `<circle class="dot" cx="0" cy="-94" r="1" transform="rotate(${i * 6})"/>`;
+    }
+    return `<div class="c-analog v2"><svg viewBox="-100 -100 200 200" aria-label="Analog clock">${marks}
+      <line class="hand h" x1="0" y1="12" x2="0" y2="-52" stroke-width="7.5"/>
+      <line class="hand m" x1="0" y1="14" x2="0" y2="-78" stroke-width="5"/>
+      <line class="hand s" x1="0" y1="24" x2="0" y2="-88" stroke-width="1.8"/>
+      <circle class="hub" r="4.6"/><circle class="hub2" r="1.7"/></svg></div>`;
+  },
+  // Huge rounded numerals in two overlapping blues with white colon dots.
+  bubble: () => '<div class="c-bubble"></div>',
+  // Clean standard type: time, short day and date, and the temperature under it.
+  standard: () => '<div class="c-std"><div class="tw"><span class="t tnum" data-roll></span><span class="ap"></span></div><div class="d"></div><div class="tmp"></div></div>',
   flip: () => {
     const card = (k) => `<div class="flip-card" data-k="${k}"><div class="half top"><span></span></div><div class="half bottom"><span></span></div><div class="flap top"><span></span></div><div class="flap bottom"><span></span></div>${k === 'h' ? '<div class="flip-ap"></div>' : ''}</div>`;
     return `<div class="c-flip">${card('h')}${card('m')}</div>`;
@@ -206,7 +225,7 @@ export class Clock {
   }
 
   tick(now, force = false) {
-    if (this.style === 'analog') return this.tickAnalog(now);
+    if (this.style === 'analog' || this.style === 'analog2') return this.tickAnalog(now);
     const key = now.getHours() * 60 + now.getMinutes();
     if (!force && key === this.lastMinute) return;
     const first = this.lastMinute === null;
@@ -226,12 +245,41 @@ export class Clock {
         this.set('.t', `${h}:${m}${ap ? ' ' + ap.toLowerCase() : ''}`, animate);
         this.set('.d', fmtDate(now));
         break;
+      case 'bubble':
+        this.bubble(h, m, animate);
+        break;
+      case 'standard':
+        this.set('.t', `${h}:${m}`, animate);
+        this.set('.ap', ap);
+        this.set('.d', fmtShortDate(now));
+        this.set('.tmp', tempText());
+        break;
       case 'flip':
         this.flip('h', h, !animate);
         this.flip('m', m, !animate);
         this.set('.flip-ap', ap);
         break;
     }
+  }
+
+  // Bubble clock: each digit is its own span so a changed digit can pop on a spring.
+  bubble(h, m, animate) {
+    const root = this.face.querySelector('.c-bubble');
+    const digits = [...h, ...m];
+    if (root._n !== digits.length) {
+      root._n = digits.length;
+      root.innerHTML = digits.map((d, i) => `<span class="bd c${i % 2}">${d}</span>`
+        + (i === h.length - 1 ? '<span class="bcolon"><i></i><i></i></span>' : '')).join('');
+      return;
+    }
+    const spans = root.querySelectorAll('.bd');
+    digits.forEach((d, i) => {
+      if (spans[i].textContent === d) return;
+      spans[i].textContent = d;
+      if (animate && !reduced()) {
+        run(spans[i], (p) => ({ transform: `scale(${p})`, opacity: Math.min(1, 0.4 + p * 0.6) }), { response: 0.5, damping: 0.62 }, { from: 0.82, to: 1 });
+      }
+    });
   }
 
   tickAnalog(now) {

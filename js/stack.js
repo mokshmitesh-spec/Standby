@@ -1,4 +1,4 @@
-import { settings, saveSettings } from './store.js';
+import { settings, saveSettingsSoon } from './store.js';
 import { run, SPRING } from './motion.js';
 
 // A Smart Stack, like the one on the iPhone Home Screen and in StandBy: a column of widgets
@@ -51,6 +51,7 @@ export class Stack {
     this.track.style.transform = `translate3d(0, ${y}px, 0)`;
   }
   place() { this.set(-this.index * this.h); }
+  measure() { return new DOMMatrix(getComputedStyle(this.track).transform).m42; }
   // While a spring runs, the true position lives on the compositor; read it back.
   live() { return this.anim ? new DOMMatrix(getComputedStyle(this.track).transform).m42 : this.y; }
   stop() {
@@ -67,7 +68,7 @@ export class Stack {
   // Neighbouring widgets get fresh data when a drag starts, so nothing stale slides into view.
   prepare() {
     const now = new Date();
-    for (const i of [this.index - 1, this.index + 1]) this.entries[i]?.widget.tick?.(now, true);
+    for (const i of [this.index - 1, this.index + 1]) this.entries[i]?.widget.tick?.(now);
   }
 
   rubber(y) {
@@ -96,9 +97,9 @@ export class Stack {
     i = Math.max(0, Math.min(this.entries.length - 1, i));
     this.index = i;
     settings.stacks = { ...settings.stacks, [this.name]: i };
-    saveSettings();
+    saveSettingsSoon();
     this.paintDots();
-    this.cur()?.tick?.(new Date(), true);
+    this.cur()?.tick?.(new Date());
     const to = -i * this.h;
     const from = this.live();
     this.anim?.cancel();

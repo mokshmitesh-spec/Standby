@@ -486,3 +486,23 @@ body.night #nightTint { display: block; }
 /* Narrow single-column sheets */
 #connSheet .groups, #citySheet .groups { display: block; column-count: 1; }
 #connSheet .rc, #citySheet .rc { flex: none; max-width: 55%; text-align: right; }
+
+/* =====================================================================
+   Fixes: night colours, gutters, containment, long-press panel
+   ===================================================================== */
+/* Night mode multiplies everything by red, which turns blue to black. Use red tones instead. */
+body.night .c-bubble .c0 { color: rgb(185, 0, 0); }
+body.night .c-bubble .c1 { color: rgb(255, 0, 0); }
+body.night .datecard .mo { color: rgb(255, 60, 60); }
+
+/* Keep the stack position dots in their own gutter so they never sit on top of a widget. */
+#stack-left .stack-item, #stack-right .stack-item { padding-right: 20px; }
+.stack-item { contain: layout paint; }
+
+/* Long-press panel (modelled on iOS context menus / action sheets) */
+.sheet.panel { width: min(430px, 100%); }
+.sheet.panel .nav { grid-template-columns: 44px 1fr 44px; }
+.closebtn { width: 30px; height: 30px; border-radius: 50%; background: var(--fill); color: var(--label2); display: flex; align-items: center; justify-content: center; }
+.closebtn .ic { width: 15px; height: 15px; stroke-width: 2.4; }
+.sheet.panel .groups { column-count: 1; }
+.row .chev { color: var(--label3); }

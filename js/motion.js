@@ -17,7 +17,7 @@ export const SPRING = {
   smooth: { response: 0.5, damping: 1 },       // sheets and menus: glides in, never bounces
   snappy: { response: 0.4, damping: 0.86 },    // widgets, rows, toasts: a hint of life
   bouncy: { response: 0.55, damping: 0.7 },    // alerts arriving: friendly overshoot
-  page: { response: 0.45, damping: 0.9 },      // swipe between screens
+  page: { response: 0.4, damping: 1 },         // swipe between screens: critically damped, no wobble
 };
 
 // Position of a damped spring as displacement from its resting point.

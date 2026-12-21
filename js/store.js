@@ -7,6 +7,8 @@ export const DEFAULTS = {
   city: null,                // { name, admin, lat, lon } for weather
   tickers: '',               // stocks, e.g. "AAPL, MSFT"
   moreClocks: false,         // add the older clock styles to the clock page
+  links: [],                 // calendar links: [{ id, name, url, on }] (kept on this phone only)
+  proxy: '',                 // optional relay address for links that block web pages
   conn: { weather: true, stocks: true }, // Connections: which sources are switched on
   sleepMinutes: 30,          // 15 | 30 | 45 | 60 | 0 (off)
   nightStart: '22:00',
@@ -48,6 +50,12 @@ export const settings = { ...DEFAULTS, ...load(KEYS.settings, {}) };
 export const data = { events: load(KEYS.events, []), tasks: load(KEYS.tasks, []), version: 0 };
 
 export const saveSettings = () => save(KEYS.settings, settings);
+// Writing to storage can stall a frame, so swipes save a moment after they settle.
+let saveTimer;
+export function saveSettingsSoon() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(saveSettings, 500);
+}
 export function saveEvents() { data.version++; return save(KEYS.events, data.events); }
 export function saveTasks() { data.version++; return save(KEYS.tasks, data.tasks); }
 

@@ -81,8 +81,7 @@ export class MonthWidget {
       html += `<div class="${cls.join(' ')}"${act}><span>${d}</span></div>`;
     }
     const monthName = new Intl.DateTimeFormat(undefined, { month: 'long', year: y !== now.getFullYear() ? 'numeric' : undefined }).format(base);
-    const nav = this.selectable
-      ? '<span class="mnav chrome"><button type="button" class="btn small" data-act="month-prev" aria-label="Previous month"><svg class="ic" aria-hidden="true"><use href="#i-chevron-left"/></svg></button><button type="button" class="btn small" data-act="month-next" aria-label="Next month"><svg class="ic" aria-hidden="true"><use href="#i-chevron-right"/></svg></button></span>' : '';
+    const nav = ''; // month arrows live in the long-press panel, so nothing floats over the calendar
     this.el.innerHTML = `<div class="month"><div class="mh"><h2>${esc(monthName)}</h2>${nav}</div><div class="grid">${html}</div></div>`;
   }
 }

@@ -1,4 +1,4 @@
-import { settings, saveSettings } from './store.js';
+import { settings, saveSettingsSoon } from './store.js';
 import { run, SPRING, popIn, popOut } from './motion.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -7,6 +7,7 @@ const stage = $('#stage');
 const track = $('#track');
 const SCREENS = ['home', 'photos', 'clocks'];
 export const stacks = {}; // name -> Stack (registered by main.js)
+export const pageIndex = () => current;
 
 /* ================= Screens ================= */
 
@@ -49,7 +50,7 @@ function go(index, { velocity = 0 } = {}) {
   current = index;
   $('#dots').innerHTML = SCREENS.map((_, i) => `<i class="${i === index ? 'on' : ''}"></i>`).join('');
   settings.page = index;
-  saveSettings();
+  saveSettingsSoon();
   const to = -index * pageW();
   if (firstGo) { firstGo = false; setTrack(to); } else settleTrack(to, velocity);
   tickVisible(new Date(), true);
@@ -59,7 +60,7 @@ function go(index, { velocity = 0 } = {}) {
 function tickNeighbours() {
   const now = new Date();
   for (const i of [current - 1, current + 1]) {
-    for (const w of (screenWidgets[SCREENS[i]]?.() || [])) w?.tick?.(now, true);
+    for (const w of (screenWidgets[SCREENS[i]]?.() || [])) w?.tick?.(now);
   }
 }
 
@@ -202,6 +203,13 @@ function fingerVelocity(samples) {
 
 $('#app').addEventListener('pointerdown', (e) => {
   if (modalOpen() || !e.isPrimary) return;
+  if (gesture) { // the last touch never reported its end (an iOS interruption): finish it cleanly
+    const old = gesture;
+    gesture = null;
+    clearTimeout(old.timer);
+    settleTrack(-current * pageW());
+    old.stack?.go(old.stack.index);
+  }
   const grabbed = stopTrack(); // catching a moving page with your finger
   const stack = stacks[e.target.closest?.('[data-stack]')?.dataset.stack];
   const stackGrabbed = !!stack?.grab();
@@ -267,8 +275,27 @@ function endGesture(e, cancelled) {
     if (g.stackGrabbed) g.stack.go(g.stack.index);
   }
 }
-$('#app').addEventListener('pointerup', (e) => endGesture(e, false));
-$('#app').addEventListener('pointercancel', (e) => endGesture(e, true));
+// Safety net: whatever happens during a swipe, a moment later everything must be resting exactly on a page.
+let snapTimer;
+export function snapCheck(delay = 1200) {
+  clearTimeout(snapTimer);
+  snapTimer = setTimeout(() => {
+    if (gesture) return;
+    const stalled = (a) => a && a.playState !== 'running';
+    if (stalled(trackAnim)) { trackAnim.cancel(); trackAnim = null; }
+    const real = new DOMMatrix(getComputedStyle(track).transform).m41; // measure the screen, not our bookkeeping
+    if (!trackAnim && Math.abs(real + current * pageW()) > 0.5) setTrack(-current * pageW());
+    for (const st of Object.values(stacks)) {
+      if (stalled(st.anim)) { st.anim.cancel(); st.anim = null; }
+      if (!st.anim && Math.abs(st.measure() + st.index * st.h) > 0.5) st.place();
+    }
+  }, delay);
+}
+const endAndSnap = (e, c) => { endGesture(e, c); snapCheck(); };
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') snapCheck(0); });
+window.addEventListener('pageshow', () => snapCheck(0));
+$('#app').addEventListener('pointerup', (e) => endAndSnap(e, false));
+$('#app').addEventListener('pointercancel', (e) => endAndSnap(e, true));
 document.addEventListener('contextmenu', (e) => e.preventDefault());
 
 // Taps on [data-act] elements. Outside a sheet, the first tap only reveals the buttons.
@@ -280,7 +307,6 @@ document.addEventListener('click', (e) => {
   }
   const el = e.target.closest('[data-act]');
   if (!el) return;
-  if (!modal.contains(el) && !uiWasVisible) return;
   hooks.onAction[el.dataset.act]?.(el, e);
 }, true);
 

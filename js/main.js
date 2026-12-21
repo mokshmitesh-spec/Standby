@@ -1,6 +1,6 @@
 import { settings, saveSettings, data, saveEvents, saveTasks, uid } from './store.js';
 import {
-  start, screenWidgets, stacks, hooks, toast, $, modal, tickVisible, secondHooks, minuteHooks,
+  start, screenWidgets, stacks, pageIndex, hooks, toast, $, modal, tickVisible, secondHooks, minuteHooks,
   state as coreState, wantWakeLock, releaseWakeLock, lockStatus,
 } from './core.js';
 import { STYLES, FONTS, use12h } from './clocks.js';
@@ -12,6 +12,7 @@ import {
   ClockWidget, MonthWidget, TasksWidget, Slideshow, DateWidget, UpcomingWidget, WeatherWidget, StocksWidget, esc,
 } from './widgets.js';
 import { Stack } from './stack.js';
+import { linkState, onLinks, refreshLinks, addLink, removeLink, setLinkOn, validLink } from './links.js';
 import { weather, onWeather, refreshWeather, searchCities } from './weather.js';
 import { sheetIn, sheetOut, publishCssSpring } from './motion.js';
 import { sunTimes } from './sun.js';
@@ -83,8 +84,11 @@ onWeather(() => {
   stackRight.item('weather')?.refresh();
   stackClocks.refresh();
 });
-minuteHooks.push(() => refreshWeather());
-hooks.onVisible.push(() => refreshWeather());
+minuteHooks.push(() => { refreshWeather(); refreshLinks(); });
+hooks.onVisible.push(() => { refreshWeather(); refreshLinks(); });
+onLinks(() => {
+  if ($('#connSheet') && !$('#linkSheet')) $('#connSheet').outerHTML = connectionsHTML();
+});
 
 /* ================= Sheets ================= */
 
@@ -209,6 +213,7 @@ function openEvent(ev) {
 hooks.onAction['add-event'] = () => openEvent(null);
 hooks.onAction['edit-event'] = (el) => {
   const ev = data.events.find((x) => x.id === el.dataset.id);
+  if (ev?.source?.startsWith('link:')) return toast('This comes from a calendar link. Change it in the original calendar.', 3500);
   if (ev) openEvent(ev);
 };
 hooks.onAction['delete-event'] = (el) => {
@@ -509,7 +514,65 @@ function openSettings() {
   updateStatus();
   renderThumbs();
 }
-hooks.onLongPress = openSettings;
+hooks.onLongPress = () => openPanel();
+
+/* ================= Long-press panel =================
+   One clean panel on a dimmed background, with a close button. It lists only what applies to the
+   screen you are on: task buttons on Tasks, event buttons on Calendar and Upcoming events. */
+
+const MODAL_ACTIONS = new Set(['add-task', 'add-event', 'pick-city', 'open-settings']);
+
+function panelContext() {
+  const page = pageIndex();
+  const mk = (icn, color, label, run) => ({ icn, color, label, run });
+  if (page === 1) return { title: 'Photos', items: [mk('photo', '#30d158', 'Add Photos…', 'add-photos')] };
+  if (page === 2) return { title: 'Clocks', items: [] };
+  const right = stackRight.entries[stackRight.index]?.id;
+  if (right === 'tasks') {
+    return { title: 'Tasks', items: [
+      mk('plus', '#ff9f0a', 'New Task', 'add-task'),
+      mk('check-circle', '#8e8e93', 'Clear Completed', 'clear-done'),
+      mk('import', '#ff453a', 'Import .ics File', 'import-ics'),
+    ] };
+  }
+  if (right === 'month') {
+    return { title: 'Calendar', items: [
+      mk('plus', '#ff453a', 'New Event', 'add-event'),
+      mk('chevron-left', '#8e8e93', 'Previous Month', 'month-prev'),
+      mk('chevron-right', '#8e8e93', 'Next Month', 'month-next'),
+      mk('import', '#ff453a', 'Import .ics File', 'import-ics'),
+    ] };
+  }
+  if (right === 'upcoming') {
+    return { title: 'Events', items: [
+      mk('plus', '#ff453a', 'New Event', 'add-event'),
+      mk('import', '#ff453a', 'Import .ics File', 'import-ics'),
+    ] };
+  }
+  if (right === 'weather') return { title: 'Weather', items: [mk('sun', '#0a84ff', 'Change City…', 'pick-city')] };
+  return { title: 'Options', items: [] };
+}
+
+function openPanel() {
+  const { title, items } = panelContext();
+  const rows = items.map((it) => row({
+    tile: tile(it.icn, it.color), label: esc(it.label), control: `<span class="chev">${icon('chevron-right', 'sm')}</span>`,
+    cls: 'tap', act: 'panel', data: `data-run="${it.run}"`,
+  })).join('');
+  openModal(`<div class="sheet panel" id="panelSheet" role="dialog" aria-label="${esc(title)} actions">
+    ${navBar(title, '', '<button type="button" class="closebtn" data-act="close" aria-label="Close">' + icon('xmark') + '</button>')}
+    <div class="groups">
+      ${rows ? group('', rows) : ''}
+      ${group('', row({ tile: tile('gear', '#8e8e93'), label: 'Settings', control: `<span class="chev">${icon('chevron-right', 'sm')}</span>`, cls: 'tap', act: 'open-settings' }))}
+    </div></div>`);
+}
+hooks.onAction.panel = (el) => {
+  const run = el.dataset.run;
+  // Buttons that open another sheet just replace this one. The rest close it first; a file picker
+  // must be opened right here, inside the tap, or iOS blocks it.
+  if (!MODAL_ACTIONS.has(run)) closeModal();
+  hooks.onAction[run]?.(el);
+};
 
 // Location is asked for once, only when you choose "My location", and only used to compute
 // sunrise and sunset on the phone. It is never sent anywhere.
@@ -539,6 +602,11 @@ function requestLocation() {
 }
 
 function setSetting(key, raw) {
+  if (key.startsWith('link.')) {
+    setLinkOn(key.slice(5), !!raw);
+    if (raw) refreshLinks(true);
+    return;
+  }
   if (key.startsWith('conn.')) {
     settings.conn = { ...settings.conn, [key.slice(5)]: !!raw };
     saveSettings();
@@ -555,6 +623,7 @@ function setSetting(key, raw) {
     case 'clockStyle': refreshAll(); break;
     case 'moreClocks': stackClocks.setItems(clockItems()); break;
     case 'tickers': stackLeft.item('stocks')?.refresh(); break;
+    case 'proxy': refreshLinks(true); break;
     case 'clockColor': case 'accentColor': case 'font': applyTheme(); break;
     case 'hourMode': refreshAll(); break;
     case 'nightMode': applyNight(); updateStatus(); break;
@@ -693,22 +762,61 @@ function connectionsHTML() {
         row({ tile: tile('sun', '#0a84ff'), label: 'Weather', control: toggle('conn.weather', c.weather !== false) }),
         row({ tile: tile('calendar', '#ff453a'), label: 'Calendar file (.ics)', control: status('Manual import') }),
       ].join(''), 'Weather comes from Open-Meteo and needs no account or key. Calendars are copied in by importing a file; they don’t update by themselves.')}
+      ${group('Calendar links (update by themselves)', [
+        ...(settings.links || []).map((l) => {
+          const st = linkState[l.id] || {};
+          const when = st.at ? new Date(st.at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit', hour12: use12h() }) : '';
+          const text = !l.on ? 'Off'
+            : st.status === 'ok' ? `${st.count} events · ${when}`
+            : st.status === 'blocked' ? 'Blocked: needs a relay'
+            : st.status === 'error' ? 'Couldn’t load'
+            : 'Loading…';
+          return row({ label: `${esc(l.name)}<span class="sub" style="display:block;margin:0">${esc(text)}</span>`,
+            control: `<button type="button" class="btn plain" data-act="remove-link" data-id="${esc(l.id)}" aria-label="Remove ${esc(l.name)}">${icon('trash', 'sm')}</button>${toggle('link.' + l.id, l.on)}` });
+        }),
+        row({ tile: tile('plus', '#0a84ff'), label: 'Add Calendar Link…', cls: 'accent tap', act: 'add-link' }),
+        row({ tile: tile('link', '#8e8e93'), label: 'Relay address', control: `<input type="text" data-key="proxy" value="${esc(settings.proxy || '')}" placeholder="Only if a link is blocked" autocapitalize="none" autocomplete="off" spellcheck="false">` }),
+      ].join(''), 'Paste a published calendar address (iCloud “Public Calendar”, Deadline Flow, Google’s secret iCal address). It is re-read about every 15 minutes while the app is open. Addresses stay on this phone. Anyone who has a link can read that calendar, so keep them private. Apple’s links can’t be read by a web page directly and need a relay address.')}
       ${group('Needs a server (not set up yet)', [
         row({ tile: tile('list', '#30d158'), label: 'Stocks', control: toggle('conn.stocks', c.stocks !== false) }),
-        row({ tile: tile('check-circle', '#5e5ce6'), label: 'Deadline Flow', control: status('Not connected') }),
-        row({ tile: tile('link', '#ff9f0a'), label: 'Apple Calendar link', control: status('Not connected') }),
-      ].join(''), 'These can’t be done from a web page alone, because every one needs a secret key or a sign-in that must never sit in this app’s code. They need a small server function (planned on Base44) and your sign-in. Until then they show no data.')}
+      ].join(''), 'Prices need a secret key that must never sit in this app’s code, so they need a small server function. Until then no prices are shown. Deadline Flow’s sign-in tasks aren’t connected either, but its calendar link above works.')}
       ${group('Can’t connect', row({ tile: tile('bell', '#8e8e93'), label: 'Apple Reminders', control: status('Not possible') }),
         'Web apps can’t read Reminders. An iPhone Shortcut can read them, but it would have to pass them to this app through a server or a file, which isn’t built.')}
     </div></div>`;
 }
-hooks.onAction['open-connections'] = () => openModal(connectionsHTML());
+hooks.onAction['open-connections'] = () => { openModal(connectionsHTML()); refreshLinks(); };
+
+hooks.onAction['add-link'] = () => {
+  openModal(`<div class="sheet" id="linkSheet" role="dialog" aria-label="Add calendar link">
+    ${navBar('Calendar Link', '<button type="button" class="btn plain" data-act="open-connections">Cancel</button>', '<button type="button" class="btn plain bold" data-act="save-link">Add</button>')}
+    <div class="groups">
+      ${group('Name', row({ label: '<input type="text" id="linkName" placeholder="Personal" autocomplete="off">' }))}
+      ${group('Address', row({ label: '<input type="text" id="linkUrl" placeholder="webcal://… or https://…" autocapitalize="none" autocomplete="off" spellcheck="false">' }),
+        'On your Mac: Calendar › hover the calendar › broadcast icon › Public Calendar › Copy Link. Copy it there, then paste it here (Universal Clipboard works between your Mac and iPhone).')}
+    </div></div>`);
+};
+hooks.onAction['save-link'] = () => {
+  const name = $('#linkName').value;
+  const url = $('#linkUrl').value;
+  if (!validLink(url)) return toast('That doesn’t look like a calendar address.', 3000);
+  addLink(name, url);
+  openModal(connectionsHTML());
+  refreshLinks(true);
+};
+hooks.onAction['remove-link'] = (el) => {
+  const l = (settings.links || []).find((x) => x.id === el.dataset.id);
+  if (!l || !confirm(`Remove “${l.name}” and its events from this app? The calendar itself isn’t changed.`)) return;
+  removeLink(l.id);
+  refreshAll();
+  openModal(connectionsHTML());
+};
 
 /* ================= Start ================= */
 
 publishCssSpring();
 applyTheme();
 refreshWeather();
+refreshLinks();
 applyNight();
 restartSleep();
 placeStage();
